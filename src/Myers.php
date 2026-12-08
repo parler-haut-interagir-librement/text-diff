@@ -30,6 +30,53 @@ final readonly class Myers
      */
     public function diff(array $old, array $new): array
     {
+        return self::group(self::spaces(self::group($this->runs($old, $new))));
+    }
+
+    /**
+     * The tokens both lists keep, each old position paired with its new one, in order. White space kept between two
+     * changes stays paired here: a merge must not see a change where neither side made one.
+     *
+     * @param list<string> $old
+     * @param list<string> $new
+     *
+     * @return array<int, int>
+     */
+    public function matches(array $old, array $new): array
+    {
+        $matches = [];
+        $oldPosition = 0;
+        $newPosition = 0;
+
+        foreach ($this->runs($old, $new) as [$kind, $tokens]) {
+            $length = \count($tokens);
+
+            if (OperationKind::Equal === $kind) {
+                for ($offset = 0; $offset < $length; ++$offset) {
+                    $matches[$oldPosition + $offset] = $newPosition + $offset;
+                }
+            }
+
+            if (OperationKind::Insert !== $kind) {
+                $oldPosition += $length;
+            }
+
+            if (OperationKind::Delete !== $kind) {
+                $newPosition += $length;
+            }
+        }
+
+        return $matches;
+    }
+
+    /**
+     * @param list<string> $old
+     * @param list<string> $new
+     *
+     * @return list<array{OperationKind, list<string>}>
+     */
+    private function runs(array $old, array $new): array
+    {
         $start = 0;
         $end = min(\count($old), \count($new));
 
@@ -43,20 +90,20 @@ final readonly class Myers
             ++$tail;
         }
 
-        $edits = [
-            ...self::same(\array_slice($old, 0, $start)),
+        // The common start and end stay whole runs: cut into single tokens, they made two texts alike cost as much as
+        // their length in arrays built and gathered again (26 ms for two identical texts of 60 KiB).
+        return [
+            [OperationKind::Equal, \array_slice($old, 0, $start)],
             ...$this->search(\array_slice($old, $start, \count($old) - $start - $tail), \array_slice($new, $start, \count($new) - $start - $tail)),
-            ...self::same(\array_slice($old, \count($old) - $tail)),
+            [OperationKind::Equal, \array_slice($old, \count($old) - $tail)],
         ];
-
-        return self::group(self::spaces(self::group($edits)));
     }
 
     /**
      * @param list<string> $old
      * @param list<string> $new
      *
-     * @return list<array{OperationKind, string}>
+     * @return list<array{OperationKind, list<string>}>
      */
     private function search(array $old, array $new): array
     {
@@ -85,7 +132,7 @@ final readonly class Myers
             }
         }
 
-        return [...self::all(OperationKind::Delete, $old), ...self::all(OperationKind::Insert, $new)];
+        return [[OperationKind::Delete, $old], [OperationKind::Insert, $new]];
     }
 
     /**
@@ -115,7 +162,7 @@ final readonly class Myers
      * @param list<string>          $old
      * @param list<string>          $new
      *
-     * @return list<array{OperationKind, string}>
+     * @return list<array{OperationKind, list<string>}>
      */
     private static function walkBack(array $trace, array $old, array $new): array
     {
@@ -130,34 +177,14 @@ final readonly class Myers
             $previousX = $frontier[$previous];
 
             while ($x > $previousX && $y > $previousX - $previous) {
-                $edits[] = [OperationKind::Equal, $old[--$x]];
+                $edits[] = [OperationKind::Equal, [$old[--$x]]];
                 --$y;
             }
 
-            $edits[] = $x === $previousX ? [OperationKind::Insert, $new[--$y]] : [OperationKind::Delete, $old[--$x]];
+            $edits[] = $x === $previousX ? [OperationKind::Insert, [$new[--$y]]] : [OperationKind::Delete, [$old[--$x]]];
         }
 
         return array_reverse($edits);
-    }
-
-    /**
-     * @param list<string> $tokens
-     *
-     * @return list<array{OperationKind, string}>
-     */
-    private static function same(array $tokens): array
-    {
-        return self::all(OperationKind::Equal, $tokens);
-    }
-
-    /**
-     * @param list<string> $tokens
-     *
-     * @return list<array{OperationKind, string}>
-     */
-    private static function all(OperationKind $kind, array $tokens): array
-    {
-        return array_map(static fn (string $token): array => [$kind, $token], $tokens);
     }
 
     /**
@@ -165,64 +192,67 @@ final readonly class Myers
      *
      * @param list<Operation> $operations
      *
-     * @return list<array{OperationKind, string}>
+     * @return list<array{OperationKind, list<string>}>
      */
     private static function spaces(array $operations): array
     {
-        $edits = [];
+        $runs = [];
         $last = \count($operations) - 1;
 
         foreach ($operations as $index => $operation) {
             if (OperationKind::Equal === $operation->kind && $index > 0 && $index < $last && '' === trim($operation->text())) {
-                array_push($edits, ...self::all(OperationKind::Delete, $operation->tokens), ...self::all(OperationKind::Insert, $operation->tokens));
+                $runs[] = [OperationKind::Delete, $operation->tokens];
+                $runs[] = [OperationKind::Insert, $operation->tokens];
             } else {
-                array_push($edits, ...self::all($operation->kind, $operation->tokens));
+                $runs[] = [$operation->kind, $operation->tokens];
             }
         }
 
-        return $edits;
+        return $runs;
     }
 
     /**
-     * Single edits gathered into operations: kept runs and changes alternate, and each change has its deletions before
-     * its insertions.
+     * Runs of edits gathered into operations: kept runs and changes alternate, and each change has its deletions
+     * before its insertions. Empty runs are dropped.
      *
-     * @param list<array{OperationKind, string}> $edits
+     * @param list<array{OperationKind, list<string>}> $runs
      *
      * @return list<Operation>
      */
-    private static function group(array $edits): array
+    private static function group(array $runs): array
     {
         $operations = [];
-        $runs = [OperationKind::Equal->value => [], OperationKind::Delete->value => [], OperationKind::Insert->value => []];
+        $pending = [OperationKind::Equal->value => [], OperationKind::Delete->value => [], OperationKind::Insert->value => []];
 
-        foreach ($edits as [$kind, $token]) {
+        foreach ($runs as [$kind, $tokens]) {
             if (OperationKind::Equal === $kind) {
-                self::flush($operations, $runs, OperationKind::Delete);
-                self::flush($operations, $runs, OperationKind::Insert);
+                self::flush($operations, $pending, OperationKind::Delete);
+                self::flush($operations, $pending, OperationKind::Insert);
             } else {
-                self::flush($operations, $runs, OperationKind::Equal);
+                self::flush($operations, $pending, OperationKind::Equal);
             }
 
-            $runs[$kind->value][] = $token;
+            $pending[$kind->value][] = $tokens;
         }
 
         foreach (OperationKind::cases() as $kind) {
-            self::flush($operations, $runs, $kind);
+            self::flush($operations, $pending, $kind);
         }
 
         return $operations;
     }
 
     /**
-     * @param list<Operation>             $operations
-     * @param array<string, list<string>> $runs
+     * @param list<Operation>                   $operations
+     * @param array<string, list<list<string>>> $pending
      */
-    private static function flush(array &$operations, array &$runs, OperationKind $kind): void
+    private static function flush(array &$operations, array &$pending, OperationKind $kind): void
     {
-        if ([] !== $runs[$kind->value]) {
-            $operations[] = new Operation($kind, $runs[$kind->value]);
-            $runs[$kind->value] = [];
+        $tokens = array_merge(...$pending[$kind->value]);
+        $pending[$kind->value] = [];
+
+        if ([] !== $tokens) {
+            $operations[] = new Operation($kind, $tokens);
         }
     }
 }

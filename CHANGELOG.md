@@ -1,12 +1,33 @@
 # Changelog
 
+[Français](CHANGELOG.fr.md)
+
 All notable changes to `phil/text-diff` will be documented in this file.
 
 Updates should follow the [Keep a CHANGELOG](https://keepachangelog.com/) principles.
 
+## 0.2.0-alpha - 2026-12-08
+
+### Added
+
+- `TextDiff::merge()`, the three-way merge of two edits of one base, by words by default or by any `Tokenizer`: a
+  `Merge` of `MergeChunk`s in reading order, each `MergeChunkKind` unchanged, ours, theirs, both — the same change made
+  on both sides, taken once — or conflict, with the text of the base and of both sides. `Merge::isClean()`,
+  `conflicts()`, `text()` — which throws the new `UnresolvedConflict` while a conflict is left — and `resolve()`,
+  which lets the caller write each conflict: one side, both, or conflict markers.
+- The fuzz target `three-way-merge`: the chunks give the three texts back, and a side left alone merges into the
+  other.
+
+### Changed
+
+- Comparing two texts that are alike no longer costs as much as their length in work on single tokens: the common start
+  and end, and every run of the difference, stay whole runs while the operations are gathered. Two identical texts of
+  60 KB are compared in 2.1 ms instead of 22.5 ms, a text of 50 KB with a few edits in 29 ms instead of 36 ms; the
+  operations given are the same.
+
 ## 0.1.1-alpha - 2026-11-17
 
-The next version is 0.1.1-alpha: documentation only.
+Documentation only.
 
 ### Changed
 
