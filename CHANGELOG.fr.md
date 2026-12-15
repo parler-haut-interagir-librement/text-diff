@@ -1,4 +1,4 @@
-<!-- phil-dev source-sha256=54053f98886ce216e70cae0dce1e7d6e6968f3e97cb747d5e4a83b988255764c -->
+<!-- phil-dev source-sha256=a7190101fcfc42de2fb5f2ac24e3f15b9a76bb470a838d77159dc1896c875f6d -->
 # Journal des modifications
 
 [English](CHANGELOG.md)
@@ -7,9 +7,21 @@ Tous les changements notables de `phil/text-diff` sont consignés dans ce fichie
 
 Les mises à jour suivent les principes de [Keep a CHANGELOG](https://keepachangelog.com/).
 
-## Non publié
+## 0.3.0-alpha - 2026-12-15
 
-La prochaine version est la 0.2.0-alpha.
+### Ajouté
+
+- Une clé de comparaison pour `TextDiff::compare()` : une fermeture qui donne à chaque jeton la forme selon laquelle il
+  est comparé, de sorte que deux graphies d'un même mot — deux éditions, une casse qui ne compte pas — soient
+  conservées. Une `Operation` conservée porte les deux graphies, l'ancienne dans `tokens` et la nouvelle dans le
+  nouveau `newTokens`, avec `newText()` ; `Diff::new()`, les positions des changements et le HTML de la différence
+  suivent le nouveau texte.
+
+### Modifié
+
+- Accepte `phil/ujo` 0.2, la version mineure qu'ouvre sa branche principale, ainsi que 0.1.
+
+## 0.2.0-alpha - 2026-12-08
 
 ### Ajouté
 
